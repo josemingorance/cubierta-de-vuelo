@@ -1,0 +1,1736 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cubierta de vuelo</title>
+<meta name="claude:search" content="Cubierta de vuelo es un simulador arcade de portaaviones visto desde arriba. El jugador despega de su cubierta, pilota el avión con las flechas, bombardea al portaaviones rival, esquiva la artillería antiaérea y vuelve para apontar con el gancho, manteniendo la bola centrada hasta coger el cable 3; con lo que gana mejora el avión y el barco en el hangar. Carta náutica azul petróleo con cubiertas grises, lámparas amarillas y marco verde salvia. Juego de aviones navales, apontaje, combate entre portaaviones, un jugador contra la máquina.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=B612:wght@400;700&family=B612+Mono:wght@400;700&family=Saira+Stencil+One&display=swap" rel="stylesheet">
+<style>
+:root {
+  /* Layout: a sea chart that follows the plane fills the screen; fleet readouts and the touch pad sit beside it. */
+  --housing: #1e231f;      /* console cabinet */
+  --housing-2: #2a302b;    /* raised plates and buttons */
+  --panel: #aebaa6;        /* sage frame of the chart table */
+  --groove: #171a17;       /* outlines and engraved plates */
+  --lamp: #ffc93a;         /* lamp yellow, the accent: our own side */
+  --danger: #e8452c;       /* red: the enemy and anything about to hurt */
+  --ink: #ece7d6;          /* ivory lettering */
+  --ink-dim: #a3a898;
+  --paper: #e9e3cf;        /* strip paper */
+  --font-display: "Saira Stencil One", "Arial Narrow", Impact, sans-serif;
+  --font-body: "B612", "Segoe UI", system-ui, sans-serif;
+  --font-data: "B612 Mono", ui-monospace, Menlo, Consolas, monospace;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  background: var(--housing);
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: 15px;
+  line-height: 1.45;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  overflow: hidden;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+h1, h2, h3, p, ul, dl, dd { margin: 0; padding: 0; }
+ul { list-style: none; }
+
+/* ---------- HUD ---------- */
+.hud {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 18px;
+  padding: 10px 16px;
+  background: linear-gradient(#2b312c, #232823);
+  border-bottom: 2px solid #111411;
+}
+.brand {
+  font-family: var(--font-display);
+  font-size: 23px;
+  line-height: 1;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+}
+.brand small {
+  display: block;
+  margin-top: 5px;
+  font: 400 10px/1.2 var(--font-data);
+  letter-spacing: .16em;
+  color: var(--ink-dim);
+}
+.gauges { display: flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
+.gauge {
+  min-width: 78px;
+  padding: 5px 10px 5px;
+  background: #131613;
+  border: 1px solid #3a413a;
+  border-radius: 3px;
+}
+.gauge dt {
+  font: 400 9px/1 var(--font-data);
+  letter-spacing: .14em;
+  text-transform: uppercase;
+  color: var(--ink-dim);
+}
+.gauge dd {
+  margin-top: 5px;
+  font: 700 17px/1 var(--font-data);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.gauge.money dd { color: var(--lamp); }
+.lamps { display: flex; gap: 6px; align-items: center; height: 17px; }
+.lamps i {
+  width: 13px; height: 13px; border-radius: 50%;
+  background: #3a1f1a;
+  border: 1px solid #5a2c24;
+}
+.lamps i.on { background: var(--danger); border-color: #ff8a75; box-shadow: 0 0 9px var(--danger); }
+.actions { display: flex; gap: 6px; }
+
+.btn {
+  font: 700 12px/1 var(--font-data);
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  color: var(--ink);
+  background: var(--housing-2);
+  border: 1px solid #4a524a;
+  border-bottom-width: 3px;
+  border-radius: 4px;
+  padding: 9px 12px 8px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.btn:hover:not(:disabled) { border-color: var(--lamp); }
+.btn:active:not(:disabled) { transform: translateY(1px); border-bottom-width: 2px; }
+.btn:focus-visible { outline: 2px solid var(--lamp); outline-offset: 2px; }
+.btn:disabled { opacity: .45; cursor: default; }
+.btn.primary { background: var(--lamp); color: #1b1a10; border-color: #b98a12; }
+.btn.primary:hover:not(:disabled) { border-color: #fff3c4; }
+.btn[aria-pressed="false"] { color: var(--ink-dim); text-decoration: line-through; }
+
+/* ---------- Board and rack ---------- */
+main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  min-height: 0;
+}
+.board { position: relative; min-width: 0; min-height: 0; overflow: hidden; }
+canvas {
+  position: absolute; inset: 0;
+  width: 100%; height: 100%;
+  display: block;
+  touch-action: none;
+}
+.rack {
+  display: flex; flex-direction: column; gap: 16px;
+  min-height: 0;
+  padding: 14px 12px;
+  overflow: auto;
+  background: #181c18;
+  border-left: 2px solid #111411;
+}
+.rack h2 {
+  font: 700 10px/1 var(--font-data);
+  letter-spacing: .16em;
+  text-transform: uppercase;
+  color: var(--ink-dim);
+  padding-bottom: 7px;
+  margin-bottom: 8px;
+  border-bottom: 1px solid #343a34;
+}
+.rack ul { display: flex; flex-direction: column; gap: 6px; }
+.empty { font-size: 12.5px; color: var(--ink-dim); }
+.chip {
+  display: inline-grid; place-items: center;
+  width: 22px; height: 22px;
+  border-radius: 3px;
+  background: var(--c); color: var(--k);
+  font: 400 14px/1 var(--font-display);
+}
+.arrivals li {
+  display: flex; align-items: center; gap: 7px;
+  padding: 5px 8px;
+  background: #232823;
+  border: 1px solid #343a34;
+  border-radius: 3px;
+  font: 400 12px/1 var(--font-data);
+}
+.arrivals .eta { margin-left: auto; font-variant-numeric: tabular-nums; color: var(--lamp); }
+.arrivals .eta.wait { color: var(--danger); }
+
+.strip {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  background: var(--paper);
+  color: #1b1d1a;
+  border-left: 9px solid var(--c);
+  border-radius: 2px;
+}
+.strip.sel { outline: 2px solid var(--lamp); outline-offset: 1px; }
+.strip-main {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 4px 8px;
+  align-items: center;
+  padding: 6px 8px;
+  background: none; border: 0; color: inherit;
+  text-align: left;
+  cursor: pointer;
+  font: 400 12px/1 var(--font-data);
+}
+.strip-main:focus-visible, .strip-btns button:focus-visible { outline: 2px solid #1b1d1a; outline-offset: -2px; }
+.strip .code { font-weight: 700; font-size: 13px; }
+.strip .route { display: flex; align-items: center; gap: 4px; }
+.strip .route .chip { width: 19px; height: 19px; font-size: 12px; }
+.strip .val { font-variant-numeric: tabular-nums; }
+.strip .st {
+  grid-column: 1 / 2;
+  font-size: 9.5px; letter-spacing: .1em; text-transform: uppercase;
+}
+.strip.hold .st { color: #b3261e; font-weight: 700; }
+.strip.auto .st { color: #8a6500; font-weight: 700; }
+.strip .bar {
+  grid-column: 2 / 4;
+  height: 5px; background: #c9c2aa; border-radius: 2px; overflow: hidden;
+}
+.strip .bar i { display: block; height: 100%; background: #1b1d1a; }
+.strip-btns { display: grid; grid-template-rows: 1fr 1fr; gap: 1px; background: #1b1d1a; border-left: 1px solid #1b1d1a; }
+.strip-btns button {
+  min-width: 68px;
+  background: #d6cfb8; color: #1b1d1a;
+  border: 0; cursor: pointer;
+  font: 700 9.5px/1 var(--font-data);
+  letter-spacing: .08em; text-transform: uppercase;
+  padding: 5px 6px;
+}
+.strip-btns button:hover:not(:disabled) { background: var(--lamp); }
+.strip-btns button:disabled { color: #8d8773; cursor: default; }
+
+/* ---------- Cards over the board ---------- */
+.banner {
+  position: absolute; top: 12px; left: 50%;
+  transform: translateX(-50%);
+  max-width: calc(100% - 24px);
+  padding: 8px 14px;
+  background: #131613;
+  border: 1px solid var(--lamp);
+  border-radius: 3px;
+  font: 700 12px/1.3 var(--font-data);
+  letter-spacing: .08em; text-transform: uppercase; text-align: center;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity .25s;
+}
+.banner.on { opacity: 1; }
+.banner.bad { border-color: var(--danger); color: #ffd9d2; }
+.card {
+  position: absolute; left: 50%; top: 50%;
+  transform: translate(-50%, -50%);
+  width: min(430px, calc(100% - 32px));
+  max-height: calc(100% - 24px);
+  overflow: auto;
+  display: flex; flex-direction: column; gap: 14px;
+  padding: 22px 24px;
+  background: rgba(26, 30, 26, .96);
+  border: 1px solid #4a524a;
+  border-top: 4px solid var(--lamp);
+  border-radius: 6px;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, .45);
+}
+.card[hidden], .modal[hidden] { display: none; }
+.card h1 {
+  font: 400 clamp(32px, 5.2vw, 46px)/.95 var(--font-display);
+  letter-spacing: .03em; text-transform: uppercase;
+  text-wrap: balance;
+}
+.card .kicker {
+  font: 400 10px/1.3 var(--font-data);
+  letter-spacing: .16em; text-transform: uppercase; color: var(--lamp);
+}
+.card p { max-width: 46ch; }
+.howto { display: flex; flex-direction: column; gap: 9px; }
+.howto li { display: grid; grid-template-columns: 28px 1fr; gap: 10px; align-items: center; font-size: 14px; }
+.howto svg { width: 28px; height: 28px; }
+.card .row { display: flex; flex-wrap: wrap; gap: 8px; }
+.card .foot { font: 400 11px/1.4 var(--font-data); color: var(--ink-dim); letter-spacing: .04em; }
+.stats { display: grid; grid-template-columns: 1fr auto; gap: 6px 16px; font: 400 13px/1.2 var(--font-data); }
+.stats dd { font-weight: 700; text-align: right; font-variant-numeric: tabular-nums; }
+@media (min-width: 1100px) {
+  .card.title { left: max(20px, 3.5%); transform: translateY(-50%); }
+}
+
+/* ---------- Workshop ---------- */
+.modal {
+  position: fixed; inset: 0; z-index: 10;
+  display: grid; place-items: center;
+  padding: 16px;
+  background: rgba(9, 11, 9, .72);
+}
+.sheet {
+  width: min(700px, 100%);
+  max-height: 100%;
+  overflow: auto;
+  display: flex; flex-direction: column; gap: 14px;
+  padding: 20px 22px;
+  background: var(--housing);
+  border: 1px solid #4a524a;
+  border-top: 4px solid var(--lamp);
+  border-radius: 6px;
+}
+.sheet header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 16px; }
+.sheet h2 { font: 400 30px/1 var(--font-display); letter-spacing: .03em; text-transform: uppercase; }
+.sheet .cash { margin-left: auto; font: 700 18px/1 var(--font-data); color: var(--lamp); font-variant-numeric: tabular-nums; }
+.sheet h3 {
+  font: 700 10px/1 var(--font-data);
+  letter-spacing: .16em; text-transform: uppercase; color: var(--ink-dim);
+  padding-bottom: 7px; border-bottom: 1px solid #343a34;
+}
+.upg { display: flex; flex-direction: column; gap: 6px; margin: 8px 0 16px; }
+.upg:last-child { margin-bottom: 0; }
+.upg li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 8px 14px; align-items: center;
+  padding: 9px 12px;
+  background: #232823; border: 1px solid #343a34; border-radius: 3px;
+}
+.upg strong { display: block; font-size: 15px; }
+.upg span { display: block; font-size: 13px; color: var(--ink-dim); }
+.pips { display: flex; gap: 4px; }
+.pips i { width: 9px; height: 16px; border-radius: 2px; background: #131613; border: 1px solid #4a524a; }
+.pips i.on { background: var(--lamp); border-color: var(--lamp); }
+.upg .btn { min-width: 104px; }
+.sheet .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.sheet .row .spacer { flex: 1; }
+
+@media (max-width: 860px) {
+  main { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(96px, 26%); }
+  .rack { border-left: 0; border-top: 2px solid #111411; padding: 10px 12px; gap: 12px; }
+}
+@media (max-width: 620px) {
+  .hud { padding: 8px 10px; gap: 6px 10px; }
+  .brand { font-size: 18px; }
+  .brand small { display: none; }
+  .gauges { margin-left: 0; gap: 4px; }
+  .gauge { min-width: 0; padding: 4px 7px; }
+  .gauge dd { font-size: 14px; }
+  .gauge.opt { display: none; }
+  .btn { padding: 8px 9px 7px; font-size: 11px; }
+  .upg li { grid-template-columns: minmax(0, 1fr) auto; }
+  .upg .pips { grid-row: 2; }
+  .upg .btn { grid-row: 1 / 3; grid-column: 2; }
+  .card { padding: 18px; }
+}
+@media (max-height: 820px), (max-width: 860px) {
+  .card { gap: 9px; padding: 14px 18px; }
+  .card h1 { font-size: 28px; }
+  .card p { font-size: 13.5px; }
+  .howto { gap: 5px; }
+  .howto li { font-size: 13px; grid-template-columns: 24px 1fr; }
+  .howto svg { width: 24px; height: 24px; }
+}
+@media (max-width: 620px) {
+  .banner { font-size: 10.5px; padding: 6px 10px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .banner { transition: none; }
+}
+/* ---------- This game: flight readouts, fleet panel and the touch pad ---------- */
+canvas:focus { outline: none; }
+[hidden] { display: none !important; }
+.flight {
+  position: absolute; left: 12px; top: 12px; right: 160px;
+  display: flex; flex-wrap: wrap; gap: 6px;
+  pointer-events: none;
+}
+.flight > div {
+  display: flex; align-items: center; gap: 7px;
+  padding: 5px 9px;
+  background: rgba(19, 22, 19, .88);
+  border: 1px solid #3a413a; border-radius: 3px;
+  font: 700 11px/1 var(--font-data); letter-spacing: .08em; text-transform: uppercase;
+  font-variant-numeric: tabular-nums;
+}
+.flight span { color: var(--ink-dim); font-weight: 400; }
+.meter { display: inline-block; width: 74px; height: 7px; background: #3a413a; border-radius: 2px; overflow: hidden; }
+.meter i { display: block; height: 100%; background: var(--lamp); }
+.meter.low i { background: var(--danger); }
+.dots { display: inline-flex; gap: 3px; }
+.dots i { width: 8px; height: 8px; border-radius: 50%; background: #3a413a; }
+.dots i.on { background: var(--ink); }
+.hulls { display: flex; flex-direction: column; gap: 8px; }
+.hulls li { display: grid; grid-template-columns: 1fr auto; gap: 4px 8px; font: 400 12px/1.2 var(--font-data); }
+.hulls .meter { grid-column: 1 / -1; width: 100%; height: 9px; }
+.hulls .foe .meter i { background: var(--danger); }
+.log { display: flex; flex-direction: column; gap: 6px; }
+.log li {
+  display: flex; justify-content: space-between; gap: 8px;
+  padding: 6px 8px;
+  background: var(--paper); color: #1b1d1a;
+  border-left: 9px solid var(--c, #8d958e); border-radius: 2px;
+  font: 400 12px/1.2 var(--font-data);
+}
+.log b { font-variant-numeric: tabular-nums; }
+.keys { display: grid; grid-template-columns: auto 1fr; gap: 6px 10px; font-size: 12.5px; color: var(--ink-dim); }
+.keys dt { font: 700 11px/1.4 var(--font-data); color: var(--ink); white-space: nowrap; }
+/* Two rows: weapons and hook across the top, turn under the left thumb and throttle under the right. */
+.pad { display: none; grid-template-columns: 1fr 1fr; grid-template-areas: "acts acts" "turn power"; gap: 8px 10px; }
+.pad div { display: flex; gap: 8px; }
+.pad .acts { grid-area: acts; }
+.pad .acts button { flex: 1; min-height: 46px; }
+.pad .turn { grid-area: turn; justify-content: flex-start; }
+.pad .power { grid-area: power; justify-content: flex-end; }
+.pad .turn button, .pad .power button { flex: 0 1 76px; }
+.pad button {
+  min-width: 58px; min-height: 54px;
+  font: 700 12px/1 var(--font-data); letter-spacing: .06em; text-transform: uppercase;
+  color: var(--ink); background: var(--housing-2);
+  border: 1px solid #4a524a; border-bottom-width: 3px; border-radius: 6px;
+  touch-action: none; -webkit-user-select: none; user-select: none;
+}
+.pad button.arrow { font-size: 20px; }
+.pad button.on { background: var(--lamp); color: #1b1a10; border-color: #b98a12; }
+@media (max-width: 860px), (pointer: coarse) {
+  main { grid-template-rows: minmax(0, 1fr) auto; }
+  .pad { display: grid; }
+  .rack .desk { display: none; }
+  .rack { overflow: visible; }
+}
+@media (max-width: 620px) {
+  .flight { right: 118px; left: 8px; top: 8px; gap: 4px; }
+  .flight > div { padding: 4px 6px; font-size: 10px; gap: 5px; }
+  .meter { width: 52px; }
+}
+</style>
+</head>
+<body>
+
+<header class="hud">
+  <div class="brand">Cubierta de vuelo<small>Portaaviones Valdehierro · ala embarcada</small></div>
+  <dl class="gauges">
+    <div class="gauge"><dt>Oleada</dt><dd id="g-wave">0</dd></div>
+    <div class="gauge opt"><dt>Hundidos</dt><dd id="g-done">0</dd></div>
+    <div class="gauge opt"><dt>Racha</dt><dd id="g-streak">×1,0</dd></div>
+    <div class="gauge money"><dt>Caja</dt><dd id="g-money">0 €</dd></div>
+    <div class="gauge"><dt>Aviones perdidos</dt><dd class="lamps" id="g-strikes" role="img" aria-label="0 de 3"><i></i><i></i><i></i></dd></div>
+  </dl>
+  <div class="actions">
+    <button class="btn" id="b-shop" type="button">Hangar</button>
+    <button class="btn" id="b-pause" type="button" disabled>Pausa</button>
+    <button class="btn" id="b-sound" type="button" aria-pressed="true">Sonido</button>
+  </div>
+</header>
+
+<main>
+  <section class="board" id="board">
+    <canvas id="cv" tabindex="0" role="img" aria-label="Carta náutica vista desde arriba con tu portaaviones, tu avión y el portaaviones rival"></canvas>
+    <div class="flight" id="flight" aria-hidden="true">
+      <div><span>Comb</span><b class="meter" id="f-fuel"><i></i></b></div>
+      <div><span>Blindaje</span><b class="dots" id="f-hp"></b></div>
+      <div><span>Bombas</span><b class="dots" id="f-bombs"></b></div>
+      <div><b id="f-speed">0 kt</b><span id="f-alt">cubierta</span></div>
+    </div>
+    <div class="banner" id="banner" role="status" aria-live="polite"></div>
+
+    <div class="card title" id="card-title" tabindex="-1">
+      <p class="kicker">Portaaviones Valdehierro · ala embarcada</p>
+      <h1>Cubierta de vuelo</h1>
+      <p>Despega, hunde al portaaviones rival y vuelve a casa. Lo difícil es lo último.</p>
+      <ul class="howto">
+        <li>
+          <svg viewBox="0 0 28 28" aria-hidden="true"><path d="M14 3v22M3 14h22" stroke="#4a524a" stroke-width="7" stroke-linecap="round"/><path d="M14 4l4 5h-8zM14 24l-4-5h8zM4 14l5-4v8zM24 14l-5 4v-8z" fill="#ffc93a"/></svg>
+          <span><b>← →</b> giran el avión. <b>↑ ↓</b> dan o quitan motor. En cubierta, <b>↑</b> despega.</span>
+        </li>
+        <li>
+          <svg viewBox="0 0 28 28" aria-hidden="true"><circle cx="14" cy="14" r="9" fill="none" stroke="#e8452c" stroke-width="2"/><path d="M14 2v8M14 18v8M2 14h8M18 14h8" stroke="#e8452c" stroke-width="2"/><circle cx="14" cy="14" r="2.5" fill="#ece7d6"/></svg>
+          <span><b>Espacio</b> dispara el cañón y <b>X</b> suelta una bomba donde marca la mira.</span>
+        </li>
+        <li>
+          <svg viewBox="0 0 28 28" aria-hidden="true"><rect x="3" y="8" width="22" height="12" rx="2" fill="#8d958e" stroke="#171a17"/><path d="M8 9v10M12 9v10M20 9v10" stroke="#ece7d6" stroke-width="1"/><path d="M16 9v10" stroke="#ffc93a" stroke-width="2.4"/></svg>
+          <span>Para apontar, llega por la popa, frena, baja el gancho con <b>G</b> y mantén la bola centrada con <b>↑ ↓</b>. El cable 3 es el perfecto.</span>
+        </li>
+        <li>
+          <svg viewBox="0 0 28 28" aria-hidden="true"><circle cx="6" cy="14" r="4" fill="#e8452c"/><circle cx="14" cy="14" r="4" fill="#e8452c"/><circle cx="22" cy="14" r="4" fill="#3a1f1a" stroke="#5a2c24"/></svg>
+          <span>Si te pasas de largo, motor y otra vuelta. Torcido, corto o sin combustible pierdes el avión. Al tercero termina la misión.</span>
+        </li>
+      </ul>
+      <div class="row">
+        <button class="btn primary" id="b-start" type="button">Empezar misión</button>
+        <button class="btn" id="b-title-shop" type="button">Abrir el hangar</button>
+      </div>
+      <p class="foot" id="title-foot"></p>
+    </div>
+
+    <div class="card" id="card-pause" tabindex="-1" hidden>
+      <p class="kicker">Mar en calma</p>
+      <h1>Pausa</h1>
+      <p>Todo queda quieto, también el combustible.</p>
+      <div class="row"><button class="btn primary" id="b-resume" type="button">Reanudar</button></div>
+    </div>
+
+    <div class="card" id="card-over" tabindex="-1" hidden>
+      <p class="kicker">Parte de operaciones</p>
+      <h1>Misión terminada</h1>
+      <p id="o-why"></p>
+      <dl class="stats">
+        <dt>Portaaviones hundidos</dt><dd id="o-done">0</dd>
+        <dt>Aviones derribados</dt><dd id="o-kills">0</dd>
+        <dt>Apontajes (al cable 3)</dt><dd id="o-traps">0</dd>
+        <dt>Recaudado en la misión</dt><dd id="o-earned">0 €</dd>
+        <dt>Mejor misión</dt><dd id="o-best">0 €</dd>
+      </dl>
+      <div class="row">
+        <button class="btn primary" id="b-again" type="button">Nueva misión</button>
+        <button class="btn" id="b-over-shop" type="button">Ir al hangar</button>
+      </div>
+    </div>
+  </section>
+
+  <aside class="rack" aria-label="Parte de vuelo">
+    <div class="pad" id="pad" aria-label="Mandos táctiles">
+      <div class="turn">
+        <button type="button" class="arrow" data-key="left" aria-label="Girar a la izquierda">◀</button>
+        <button type="button" class="arrow" data-key="right" aria-label="Girar a la derecha">▶</button>
+      </div>
+      <div class="acts">
+        <button type="button" data-key="fire">Cañón</button>
+        <button type="button" data-key="bomb">Bomba</button>
+        <button type="button" data-key="hook">Gancho</button>
+      </div>
+      <div class="power">
+        <button type="button" class="arrow" data-key="up" aria-label="Más motor">▲</button>
+        <button type="button" class="arrow" data-key="down" aria-label="Menos motor">▼</button>
+      </div>
+    </div>
+    <section class="desk">
+      <h2>Flota</h2>
+      <ul class="hulls">
+        <li><span>Valdehierro</span><span id="h-own">6 / 6</span><b class="meter" id="m-own"><i></i></b></li>
+        <li class="foe"><span id="h-foe-name">Sin contacto</span><span id="h-foe"></span><b class="meter" id="m-foe"><i style="width:0"></i></b></li>
+      </ul>
+    </section>
+    <section class="desk">
+      <h2>Apontajes</h2>
+      <ul class="log" id="log"></ul>
+      <p class="empty" id="log-empty">Aquí queda anotado cada apontaje con el cable que cogiste.</p>
+    </section>
+    <section class="desk">
+      <h2>Mandos</h2>
+      <dl class="keys">
+        <dt>← →</dt><dd>Girar (también A y D)</dd>
+        <dt>↑ ↓</dt><dd>Motor. Con el gancho abajo, subir y bajar</dd>
+        <dt>Espacio</dt><dd>Cañón</dd>
+        <dt>X</dt><dd>Bomba</dd>
+        <dt>G</dt><dd>Gancho</dd>
+        <dt>P · H</dt><dd>Pausa · Hangar</dd>
+      </dl>
+    </section>
+  </aside>
+</main>
+
+<div class="modal" id="shop" hidden role="dialog" aria-modal="true" aria-labelledby="shop-h">
+  <div class="sheet">
+    <header>
+      <h2 id="shop-h">Hangar</h2>
+      <span class="cash" id="shop-money">0 €</span>
+    </header>
+    <div id="shop-list"></div>
+    <div class="row">
+      <button class="btn primary" id="b-shop-close" type="button">Cerrar el hangar</button>
+      <span class="spacer"></span>
+      <button class="btn" id="b-reset" type="button">Borrar progreso</button>
+    </div>
+  </div>
+</div>
+
+<script id="sim">
+// ---------------------------------------------------------------------------
+// Simulation. Pure: no DOM, plain-JSON state, deterministic for a given seed
+// and input sequence. step(state, input, dt) takes plain booleans:
+// { left, right, up, down, fire, bomb, hook }. Angles are in screen sense
+// (x right, y down), so heading 0 is east and -PI/2 north.
+// ---------------------------------------------------------------------------
+const Sim = (() => {
+  'use strict';
+
+  const WORLD = { w: 50, h: 40 };
+  const L = 5.6, WID = 1.4;            // flight deck, world units
+  const WIRES = [0.6, 1.2, 1.8, 2.4];  // arrestor wires, distance from the stern
+  const AIM = 1.5;                     // ideal touchdown: the middle of the 3-wire zone
+  const CAT = L - 2.3;                 // where a parked plane sits on the catapult
+  const CARRIER_V = 0.35, CARRIER_TURN = 0.25;
+  const V_MIN = 0.9, V_APP = 0.95;     // slowest cruise; approach speed with the hook down
+  const SINK = 0.11, CLIMB = 0.30, DIVE = 0.34;   // altitude per second with the hook down
+  const SLOPE = SINK / (V_APP - CARRIER_V);       // glide path: altitude per unit astern of AIM
+  const BOMB_T = 0.8, FUSE = 0.9, FLAK_RANGE = 5;
+  const NAMES = ['Ferrosa', 'Brumal', 'Cierzo', 'Tolvanera', 'Galerna', 'Escarcha'];
+  const NO_INPUT = { left: false, right: false, up: false, down: false, fire: false, bomb: false, hook: false };
+
+  const wrap = a => { while (a > Math.PI) a -= 2 * Math.PI; while (a <= -Math.PI) a += 2 * Math.PI; return a; };
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+  const bearing = (a, b) => Math.atan2(b.y - a.y, b.x - a.x);
+
+  function params(up, mode) {
+    const u = up || {};
+    return {
+      vmax: 1.9 * (1 + 0.1 * (u.motor | 0)),
+      bombs: 2 + (u.bombas | 0),
+      hp: 3 + (u.blindaje | 0),
+      fuel: 90 + 15 * (u.deposito | 0),
+      tolAng: (15 + 4 * (u.gancho | 0)) * Math.PI / 180,
+      tolLat: 0.42 + 0.05 * (u.gancho | 0),
+      aa: mode === 'demo' ? 0 : (u.aa | 0)
+    };
+  }
+
+  function rnd(st) {
+    let t = (st.seed = (st.seed + 0x6D2B79F5) | 0);
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  }
+
+  // ----- carriers -----
+  // Each carrier steams a racetrack: straight north-south legs joined by half turns, always to the same hand.
+  function carrier(x, y, h, hand, hp, name) {
+    return { x, y, h, v: CARRIER_V, turn: 0, turnLeft: 0, hand, y0: 15, y1: 25, hp, hpMax: hp, name, sunk: false, sinkT: 0 };
+  }
+  function sail(c, dt) {
+    if (c.turn) {
+      const d = Math.min(c.turnLeft, CARRIER_TURN * dt);
+      c.h = wrap(c.h + d * c.turn); c.turnLeft -= d;
+      if (c.turnLeft <= 1e-9) { c.turn = 0; c.h = Math.sin(c.h) < 0 ? -Math.PI / 2 : Math.PI / 2; }
+    } else if ((Math.sin(c.h) < 0 && c.y < c.y0) || (Math.sin(c.h) > 0 && c.y > c.y1)) {
+      c.turn = c.hand; c.turnLeft = Math.PI;
+    }
+    c.x += Math.cos(c.h) * c.v * dt; c.y += Math.sin(c.h) * c.v * dt;
+  }
+  // Deck coordinates of a world point: s along the deck from the stern, w to starboard of the centre line.
+  function frame(c, p) {
+    const dx = p.x - c.x, dy = p.y - c.y, ch = Math.cos(c.h), sh = Math.sin(c.h);
+    return { s: dx * ch + dy * sh + L / 2, w: -dx * sh + dy * ch };
+  }
+  function deckPoint(c, s, w) {
+    const ch = Math.cos(c.h), sh = Math.sin(c.h), a = s - L / 2;
+    return { x: c.x + ch * a - sh * w, y: c.y + sh * a + ch * w };
+  }
+  const overDeck = (f, pad) => f.s >= -pad && f.s <= L + pad && Math.abs(f.w) <= WID / 2 + pad;
+  // Height the glide path has at this deck position, and the ball: how far above (+) or below (-) it the plane is.
+  const glide = s => clamp((AIM - s) * SLOPE, 0, 1);
+  const ball = (st) => { const p = st.plane; return p.a - glide(frame(st.own, p).s); };
+
+  // ----- state -----
+  function freshPlane(st, P, ready) {
+    const p = {
+      state: 'deck', s: CAT, w: 0, x: 0, y: 0, h: st.own.h, v: 0, vr: 0, a: 0,
+      hook: false, fuel: P.fuel, hp: P.hp, bombs: P.bombs,
+      t: ready ? 0 : 1.2, ready: !!ready, gunT: 0, bolt: 0, low: false
+    };
+    const q = deckPoint(st.own, p.s, p.w);
+    p.x = q.x; p.y = q.y;
+    return p;
+  }
+
+  function newState(up, mode, seed) {
+    const demo = mode === 'demo';
+    const st = {
+      mode: demo ? 'demo' : 'play', t: 0, seed: (seed >>> 0) || 1,
+      up: Object.assign({ motor: 0, bombas: 0, blindaje: 0, deposito: 0, gancho: 0, aa: 0 }, up),
+      own: carrier(13, 21, -Math.PI / 2, 1, 6, 'Valdehierro'),
+      enemy: demo ? carrier(37, 19, Math.PI / 2, -1, 99, NAMES[0]) : null,
+      wave: 0, lull: demo ? 1e9 : 2.5,
+      plane: null, foes: [], shells: [], bombs: [], bullets: [],
+      flakT: 1, launchT: 8, aaT: 1,
+      strikes: 0, maxStrikes: 3, sunk: 0, kills: 0, traps: 0, perfect: 0, bolters: 0,
+      earned: 0, streak: 0, over: false, overWhy: null,
+      ap: 'out', apT: 0, events: []
+    };
+    st.plane = freshPlane(st, params(st.up, st.mode), true);
+    return st;
+  }
+
+  const waveOf = st => ({
+    flakEvery: Math.max(0.5, 1.1 - 0.1 * st.wave),
+    flakErr: Math.max(0.45, 1.05 - 0.08 * st.wave),
+    launchEvery: Math.max(8, 17 - 2 * st.wave),
+    maxFoes: Math.min(3, 1 + Math.floor(st.wave / 2))
+  });
+
+  function nextWave(st) {
+    st.wave++;
+    const top = st.wave % 2 === 1;
+    st.enemy = carrier(37, top ? 16 : 24, top ? Math.PI / 2 : -Math.PI / 2, -1, 2 + st.wave, NAMES[(st.wave - 1) % NAMES.length]);
+    st.launchT = 9; st.flakT = 1;
+    if (st.wave > 1) st.own.hp = Math.min(st.own.hpMax, st.own.hp + 2);
+    st.events.push({ type: 'wave', wave: st.wave, name: st.enemy.name });
+  }
+
+  // ----- losing and landing -----
+  function lose(st, why) {
+    const p = st.plane;
+    if (p.state === 'dead') return;                     // one airframe can only be lost once
+    st.events.push({ type: 'lost', why, x: p.x, y: p.y, strikes: st.strikes + (st.mode === 'play' ? 1 : 0) });
+    p.state = 'dead'; p.t = st.mode === 'play' ? 2.6 : 1.2; p.hook = false; p.v = 0;
+    if (st.mode !== 'play') return;
+    st.strikes++; st.streak = 0;
+    if (st.strikes >= st.maxStrikes) { st.over = true; st.overWhy = 'aviones'; st.events.push({ type: 'over', why: 'aviones' }); }
+  }
+
+  // The plane has come down to deck height with the hook out. Where, and how straight?
+  function touchdown(st, P) {
+    const p = st.plane, c = st.own, f = frame(c, p);
+    if (!overDeck(f, 0)) {
+      if (st.enemy && !st.enemy.sunk && overDeck(frame(st.enemy, p), 0)) return lose(st, 'enemigo');
+      return lose(st, f.s < 0 && f.s > -1 && Math.abs(f.w) <= WID / 2 + 0.1 ? 'rampa' : 'agua');
+    }
+    if (Math.abs(wrap(p.h - c.h)) > P.tolAng) return lose(st, 'cruzado');
+    if (Math.abs(f.w) > P.tolLat) return lose(st, 'borde');
+    let wire = 0;
+    for (let i = 0; i < WIRES.length; i++) if (f.s < WIRES[i]) { wire = i + 1; break; }
+    if (!wire) {                                        // long: the hook skips the wires. Power on and go around.
+      p.a = 0.1; p.bolt = 1.2; st.bolters++;
+      st.events.push({ type: 'bolter', x: p.x, y: p.y });
+      return;
+    }
+    p.state = 'trap'; p.s = f.s; p.w = f.w; p.vr = Math.max(0.2, p.v - c.v); p.a = 0; p.v = 0; p.h = c.h;
+    if (st.mode !== 'play') return;
+    const pay = Math.round([15, 35, 60, 35][wire - 1] * (1 + Math.min(st.streak, 10) * 0.1));
+    st.earned += pay; st.traps++; st.streak++;
+    if (wire === 3) st.perfect++;
+    st.events.push({ type: 'trap', wire, pay, x: p.x, y: p.y });
+  }
+
+  // ----- the player's plane -----
+  function flyPlane(st, inp, P, dt) {
+    const p = st.plane, c = st.own;
+    if (p.state === 'dead') {
+      p.t -= dt;
+      if (p.t <= 0 && !st.over) { st.plane = freshPlane(st, P, false); st.ap = 'out'; st.apT = 0; }
+      return;
+    }
+    if (p.state !== 'fly') {
+      // on deck: ride the ship
+      if (p.state === 'trap') {
+        p.vr = Math.max(0, p.vr - 2.0 * dt); p.s = Math.min(L - 0.5, p.s + p.vr * dt);
+        if (p.vr <= 0) { p.state = 'deck'; p.t = 2.6; p.ready = false; p.hook = false; }
+      } else if (p.state === 'deck') {
+        p.s += clamp(CAT - p.s, -1.2 * dt, 1.2 * dt); p.w += clamp(-p.w, -0.5 * dt, 0.5 * dt);
+        p.t -= dt;
+        if (!p.ready && p.t <= 0 && Math.abs(CAT - p.s) < 0.02) {
+          p.ready = true; p.fuel = P.fuel; p.hp = P.hp; p.bombs = P.bombs; p.low = false;
+          st.events.push({ type: 'ready' });
+        }
+        if (p.ready && inp.up) { p.state = 'cat'; p.vr = 0; st.events.push({ type: 'launch' }); }
+      } else if (p.state === 'cat') {
+        p.vr = Math.min(1.25, p.vr + 1.6 * dt); p.s += p.vr * dt;
+        if (p.s >= L) { p.state = 'fly'; p.v = p.vr + c.v; p.a = 0.25; p.hook = false; p.bolt = 0; }
+      }
+      const q = deckPoint(c, p.s, p.w);
+      p.x = q.x; p.y = q.y; p.h = c.h;
+      return;
+    }
+
+    if (inp.hook) { p.hook = !p.hook; st.events.push({ type: 'hook', down: p.hook }); }
+    const turn = p.hook ? 1.35 : 1.75;
+    // off the chart: come about towards the middle, whatever the stick says
+    const off = p.x < 1.5 || p.x > WORLD.w - 1.5 || p.y < 1.5 || p.y > WORLD.h - 1.5;
+    if (off) {
+      const d = wrap(bearing(p, { x: WORLD.w / 2, y: WORLD.h / 2 }) - p.h);
+      p.h = wrap(p.h + clamp(d, -turn * dt, turn * dt));
+    } else {
+      if (inp.left) p.h = wrap(p.h - turn * dt);
+      if (inp.right) p.h = wrap(p.h + turn * dt);
+    }
+    if (p.hook) {
+      // approach: speed settles by itself, the throttle works the height
+      p.v += clamp(V_APP - p.v, -0.7 * dt, 0.5 * dt);
+      p.a = Math.min(1, p.a + (inp.up ? CLIMB : inp.down ? -DIVE : -SINK) * dt);
+    } else {
+      p.v = clamp(p.v + (inp.up ? 0.7 : inp.down ? -0.9 : 0) * dt, V_MIN, P.vmax);
+      p.a = Math.min(1, p.a + 0.45 * dt);
+    }
+    if (p.bolt > 0) { p.bolt -= dt; p.a = Math.max(p.a, 0.1) + 0.15 * dt; }
+    p.x += Math.cos(p.h) * p.v * dt; p.y += Math.sin(p.h) * p.v * dt;
+
+    if (st.mode === 'play') {
+      p.fuel -= dt;
+      if (p.fuel < P.fuel * 0.25 && !p.low) { p.low = true; st.events.push({ type: 'lowfuel' }); }
+      if (p.fuel <= 0) return lose(st, 'combustible');
+    }
+    if (p.hook && p.a <= 0 && p.bolt <= 0) { touchdown(st, P); if (st.plane.state !== 'fly') return; }
+
+    p.gunT -= dt;
+    if (!p.hook) {
+      if (inp.fire && p.gunT <= 0) {
+        p.gunT = 0.13;
+        st.bullets.push({ x: p.x + Math.cos(p.h) * 0.5, y: p.y + Math.sin(p.h) * 0.5, vx: Math.cos(p.h) * 7, vy: Math.sin(p.h) * 7, t: 0.5 });
+        st.events.push({ type: 'shoot' });
+      }
+      if (inp.bomb && p.bombs > 0) {
+        p.bombs--;
+        st.bombs.push({ x: p.x, y: p.y, vx: Math.cos(p.h) * p.v, vy: Math.sin(p.h) * p.v, t: BOMB_T });
+        st.events.push({ type: 'drop' });
+      }
+    }
+  }
+
+  // ----- everything that is trying to hurt someone -----
+  function combat(st, P, dt) {
+    const p = st.plane, e = st.enemy, own = st.own, play = st.mode === 'play';
+    const airborne = p.state === 'fly' && p.a > 0.3;
+    const alive = e && !e.sunk;
+    const wv = waveOf(st);
+
+    for (const b of st.bombs) {
+      b.x += b.vx * dt; b.y += b.vy * dt; b.t -= dt;
+      if (b.t > 0) continue;
+      if (play && alive && overDeck(frame(e, b), 0.15)) {
+        e.hp--; st.earned += 40;
+        st.events.push({ type: 'bombhit', x: b.x, y: b.y, pay: 40 });
+        if (e.hp <= 0) {
+          const pay = 150 + 50 * st.wave;
+          e.sunk = true; e.sinkT = 0; st.sunk++; st.earned += pay; st.lull = 8;
+          st.events.push({ type: 'sunk', x: e.x, y: e.y, pay, name: e.name });
+        }
+      } else st.events.push({ type: 'splash', x: b.x, y: b.y });
+    }
+    st.bombs = st.bombs.filter(b => b.t > 0);
+
+    for (const b of st.bullets) {
+      b.x += b.vx * dt; b.y += b.vy * dt; b.t -= dt;
+      for (const f of st.foes) {
+        if (f.hp > 0 && b.t > 0 && dist(b, f) < 0.4) {
+          b.t = 0; f.hp--;
+          if (f.hp <= 0) { st.kills++; st.earned += 25; st.events.push({ type: 'kill', x: f.x, y: f.y, pay: 25 }); }
+        }
+      }
+    }
+    st.bullets = st.bullets.filter(b => b.t > 0);
+
+    if (!play) return;
+
+    // enemy bombers: out to our ship, one bomb, home again
+    if (alive) {
+      st.launchT -= dt;
+      if (st.launchT <= 0 && st.foes.length < wv.maxFoes) {
+        const q = deckPoint(e, L, 0);
+        st.foes.push({ x: q.x, y: q.y, h: e.h, v: 1.15, hp: 2, home: false });
+        st.launchT = wv.launchEvery;
+        st.events.push({ type: 'raid' });
+      }
+    }
+    for (const f of st.foes) {
+      if (f.hp <= 0) continue;
+      const goal = !f.home ? own : alive ? e : { x: WORLD.w + 6, y: f.y };
+      const d = wrap(bearing(f, goal) - f.h);
+      f.h = wrap(f.h + clamp(d, -1.2 * dt, 1.2 * dt));
+      f.x += Math.cos(f.h) * f.v * dt; f.y += Math.sin(f.h) * f.v * dt;
+      if (!f.home && dist(f, own) < 0.6) {
+        f.home = true; own.hp--;
+        st.events.push({ type: 'ownhit', x: own.x, y: own.y, hp: own.hp });
+      } else if (f.home && (dist(f, goal) < 1 || f.x > WORLD.w + 2)) f.hp = 0;
+      if (f.hp > 0 && airborne && dist(f, p) < 0.5) { f.hp = 0; st.events.push({ type: 'kill', x: f.x, y: f.y, pay: 0 }); lose(st, 'colision'); }
+    }
+    st.foes = st.foes.filter(f => f.hp > 0);
+
+    // our own anti-aircraft guns
+    if (P.aa > 0) {
+      st.aaT -= dt;
+      if (st.aaT <= 0) {
+        let best = null, bd = 4.5;
+        for (const f of st.foes) { const d = dist(f, own); if (d < bd) { bd = d; best = f; } }
+        if (best) {
+          st.aaT = 2.4 - 0.5 * P.aa; best.hp--;
+          st.events.push({ type: 'aa', x: best.x, y: best.y });
+          if (best.hp <= 0) { st.kills++; st.events.push({ type: 'kill', x: best.x, y: best.y, pay: 0 }); }
+        } else st.aaT = 0.2;
+      }
+      st.foes = st.foes.filter(f => f.hp > 0);
+    }
+
+    // their flak: shells burst where the plane would be if it flew straight on
+    if (alive && st.plane.state === 'fly' && st.plane.a > 0.3 && dist(st.plane, e) < FLAK_RANGE) {
+      st.flakT -= dt;
+      if (st.flakT <= 0) {
+        const q = st.plane, r = Math.sqrt(rnd(st)) * wv.flakErr, a = rnd(st) * 2 * Math.PI;
+        st.shells.push({ x: q.x + Math.cos(q.h) * q.v * FUSE + Math.cos(a) * r, y: q.y + Math.sin(q.h) * q.v * FUSE + Math.sin(a) * r, t: FUSE });
+        st.flakT = wv.flakEvery;
+      }
+    }
+    for (const s of st.shells) {
+      s.t -= dt;
+      if (s.t > 0) continue;
+      st.events.push({ type: 'flak', x: s.x, y: s.y });
+      const q = st.plane;
+      if (q.state === 'fly' && q.a > 0.3 && dist(q, s) < 0.5) {
+        q.hp--;
+        st.events.push({ type: 'hit', x: q.x, y: q.y, hp: q.hp });
+        if (q.hp <= 0) lose(st, 'antiaereo');
+      }
+    }
+    st.shells = st.shells.filter(s => s.t > 0);
+
+    if (own.hp <= 0 && !st.over) { st.over = true; st.overWhy = 'hundido'; st.events.push({ type: 'over', why: 'hundido' }); }
+  }
+
+  // ----- one tick -----
+  function step(st, input, dt) {
+    if (st.over) return;
+    const inp = input || NO_INPUT, P = params(st.up, st.mode);
+    st.t += dt;
+    sail(st.own, dt);
+    if (st.enemy) {
+      if (st.enemy.sunk) { st.enemy.sinkT += dt; if (st.enemy.sinkT > 6) st.enemy = null; }
+      else sail(st.enemy, dt);
+    }
+    if (st.mode === 'play' && (!st.enemy || st.enemy.sunk)) {
+      st.lull -= dt;
+      if (st.lull <= 0 && !st.enemy) nextWave(st);
+    }
+    flyPlane(st, inp, P, dt);
+    combat(st, P, dt);
+  }
+
+  // ----- a pilot that flies the whole sortie. It runs the attract loop and proves the landing can be made. -----
+  function autopilot(st) {
+    const p = st.plane, c = st.own, e = st.enemy, P = params(st.up, st.mode);
+    const inp = { left: false, right: false, up: false, down: false, fire: false, bomb: false, hook: false };
+    if (p.state === 'deck') { inp.up = p.ready; st.ap = 'out'; st.apT = 0; return inp; }
+    if (p.state !== 'fly') return inp;
+    st.apT += 1 / 60;
+    const steer = hdg => { const d = wrap(hdg - p.h); if (d > 0.03) inp.right = true; else if (d < -0.03) inp.left = true; };
+    const f = frame(c, p), dir = { x: Math.cos(c.h), y: Math.sin(c.h) };
+
+    if (st.ap === 'out') {
+      if (p.hook) inp.hook = true;
+      const target = st.mode === 'play' && e && !e.sunk && p.bombs > 0 ? e : null;
+      if (target) {
+        const eta = dist(p, target) / p.v;
+        steer(bearing(p, { x: target.x + Math.cos(target.h) * target.v * eta, y: target.y + Math.sin(target.h) * target.v * eta }));
+        inp.up = true;
+        // release when the bomb will come down on their deck, allowing for the ship's own way
+        const ix = p.x + Math.cos(p.h) * p.v * BOMB_T - Math.cos(target.h) * target.v * BOMB_T;
+        const iy = p.y + Math.sin(p.h) * p.v * BOMB_T - Math.sin(target.h) * target.v * BOMB_T;
+        const g = frame(target, { x: ix, y: iy });
+        if (g.s > 0.4 && g.s < L - 0.4 && Math.abs(g.w) < WID / 2 - 0.2) { inp.bomb = true; st.ap = 'home'; }
+        if (p.fuel < P.fuel * 0.55) st.ap = 'home';
+      } else {
+        // nothing to bomb yet: head for the middle of the chart, and turn for home if nobody shows up
+        steer(bearing(p, { x: 27, y: 20 })); inp.up = p.v < 1.6;
+        const waiting = st.mode === 'play' && p.bombs > 0 && st.apT < 10;
+        if (!waiting && (st.mode === 'play' || st.apT > 9 || p.x > 25)) st.ap = 'home';
+      }
+    }
+    if (st.ap === 'home') {
+      if (p.hook) inp.hook = true;
+      const stern = deckPoint(c, 0, 0), gate = { x: stern.x - dir.x * 8.5, y: stern.y - dir.y * 8.5 };
+      gate.x = clamp(gate.x, 2.5, WORLD.w - 2.5); gate.y = clamp(gate.y, 2.5, WORLD.h - 2.5);
+      const dg = dist(p, gate);
+      steer(bearing(p, gate));
+      if (dg > 5) inp.up = p.v < 1.7; else inp.down = p.v > 1.0;
+      if (dg < 1.1 && !c.turn) st.ap = 'final';
+    }
+    if (st.ap === 'final') {
+      steer(c.h - clamp(f.w * 0.6, -0.55, 0.55));       // close on the centre line, then run along it
+      const d = AIM - f.s;
+      if (!p.hook) {
+        inp.down = p.v > V_APP + 0.03;
+        if (d <= 1 / SLOPE + 0.15 && Math.abs(f.w) < 0.5) inp.hook = true;
+      } else {
+        const err = p.a - glide(f.s);
+        if (err < -0.015) inp.up = true; else if (err > 0.02) inp.down = true;
+      }
+      // missed, or the ship has started a turn while we are still far out: climb away and set up again
+      if (f.s > L + 1 || p.bolt > 0 || (c.turn && d > 3) || (d < 3 && Math.abs(f.w) > 0.6)) { st.ap = 'home'; if (p.hook) inp.hook = true; st.apT = 0; }
+    }
+    return inp;
+  }
+
+  return {
+    WORLD, L, WID, WIRES, AIM, CAT, SLOPE, V_APP, V_MIN, BOMB_T, FUSE, NAMES,
+    params, newState, step, autopilot, frame, deckPoint, glide, ball, waveOf
+  };
+})();
+</script>
+
+<script>
+// ---------------------------------------------------------------------------
+// Chart: camera, rendering, held-key and touch input, sound and the hangar.
+// Reads and commands Sim only.
+// ---------------------------------------------------------------------------
+(() => {
+  'use strict';
+  const $ = id => document.getElementById(id);
+  const css = getComputedStyle(document.documentElement);
+  const tok = name => css.getPropertyValue(name).trim();
+  const C = { panel: tok('--panel'), groove: tok('--groove'), lamp: tok('--lamp'), danger: tok('--danger'), ink: tok('--ink') };
+  const SEA = '#1b4450', SEA_OUT = '#12303a';
+  const FONT_D = '"Saira Stencil One", "Arial Narrow", Impact, sans-serif';
+  const FONT_M = '"B612 Mono", ui-monospace, Menlo, Consolas, monospace';
+  const UPG = [
+    { k: 'motor', group: 'Avión', name: 'Motor', cost: [200, 600, 1400],
+      desc: ['Un 10 % más de velocidad punta.', 'Un 20 % más de velocidad punta que de serie.', 'Un 30 % más de velocidad punta que de serie.'],
+      maxed: 'El avión corre un 30 % más que de serie.' },
+    { k: 'bombas', group: 'Avión', name: 'Bodega de bombas', cost: [250, 700, 1600],
+      desc: ['Tres bombas por salida en lugar de dos.', 'Cuatro bombas por salida.', 'Cinco bombas por salida.'],
+      maxed: 'Cinco bombas por salida.' },
+    { k: 'blindaje', group: 'Avión', name: 'Blindaje', cost: [200, 600, 1400],
+      desc: ['Aguanta cuatro impactos en lugar de tres.', 'Aguanta cinco impactos.', 'Aguanta seis impactos.'],
+      maxed: 'El avión aguanta seis impactos.' },
+    { k: 'deposito', group: 'Avión', name: 'Depósitos', cost: [150, 450, 1100],
+      desc: ['Combustible para 105 s de vuelo en lugar de 90 s.', 'Combustible para 120 s.', 'Combustible para 135 s.'],
+      maxed: 'Combustible para 135 s de vuelo.' },
+    { k: 'gancho', group: 'Portaaviones', name: 'Gancho y cables', cost: [150, 450, 1100],
+      desc: ['El apontaje perdona más: hasta 19° torcido y más lejos del eje.', 'Perdona hasta 23° torcido.', 'Perdona hasta 27° torcido.'],
+      maxed: 'El apontaje perdona hasta 27° torcido.' },
+    { k: 'aa', group: 'Portaaviones', name: 'Antiaéreos', cost: [300, 800, 1800],
+      desc: ['Tu barco dispara a los bombarderos que se le acercan.', 'Los antiaéreos tiran más seguido.', 'Los antiaéreos tiran aún más seguido.'],
+      maxed: 'Antiaéreos a su máxima cadencia.' }
+  ];
+  const LOST = {
+    agua: 'Al agua', rampa: 'Corto: golpe contra la popa', cruzado: 'Apontaje torcido', borde: 'Fuera del eje de la cubierta',
+    enemigo: 'Esa cubierta no era la tuya', combustible: 'Sin combustible', antiaereo: 'Derribado por la antiaérea', colision: 'Colisión en vuelo'
+  };
+  const { WORLD, L, WID, WIRES, AIM, CAT, SLOPE, BOMB_T } = Sim;
+  const fmt = n => Math.round(n).toLocaleString('es-ES');
+  const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+
+  // ----- saved progress (one browser, a convenience) -----
+  const KEY = 'cubierta-de-vuelo-v1';
+  const blankMeta = () => ({ money: 0, best: 0, sound: true, up: { motor: 0, bombas: 0, blindaje: 0, deposito: 0, gancho: 0, aa: 0 } });
+  let meta = blankMeta();
+  function loadMeta(hot) {
+    const m = blankMeta();
+    let src = hot && hot.meta;
+    if (!src) { try { src = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { src = null; } }
+    if (src && typeof src === 'object') {
+      m.money = Math.max(0, +src.money || 0);
+      m.best = Math.max(0, +src.best || 0);
+      m.sound = src.sound !== false;
+      for (const u of UPG) m.up[u.k] = Math.max(0, Math.min(u.cost.length, (src.up && src.up[u.k]) | 0));
+    }
+    return m;
+  }
+  function saveMeta() { try { localStorage.setItem(KEY, JSON.stringify(meta)); } catch (e) { /* storage may be unavailable */ } }
+
+  // ----- sound -----
+  const Snd = {
+    ctx: null, lastShot: 0,
+    wake() {
+      if (!meta.sound) return;
+      try {
+        if (!this.ctx) {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          if (!AC) return;
+          this.ctx = new AC();
+        }
+        if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+      } catch (e) { this.ctx = null; }
+    },
+    tone(freq, dur, type, vol, when, slideTo) {
+      if (!meta.sound || !this.ctx || this.ctx.state !== 'running') return;
+      try {
+        const t = this.ctx.currentTime + (when || 0);
+        const o = this.ctx.createOscillator(), g = this.ctx.createGain();
+        o.type = type || 'square';
+        o.frequency.setValueAtTime(freq, t);
+        if (slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, t + dur);
+        g.gain.setValueAtTime(vol || 0.04, t);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+        o.connect(g); g.connect(this.ctx.destination);
+        o.start(t); o.stop(t + dur + 0.02);
+      } catch (e) { /* sound is optional */ }
+    },
+    noise(dur, vol) {
+      if (!meta.sound || !this.ctx || this.ctx.state !== 'running') return;
+      try {
+        const n = Math.floor(this.ctx.sampleRate * dur), buf = this.ctx.createBuffer(1, n, this.ctx.sampleRate), d = buf.getChannelData(0);
+        for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / n);
+        const s = this.ctx.createBufferSource(), g = this.ctx.createGain();
+        s.buffer = buf; g.gain.value = vol;
+        s.connect(g); g.connect(this.ctx.destination);
+        s.start();
+      } catch (e) { /* sound is optional */ }
+    },
+    shot() { const t = performance.now(); if (t - this.lastShot < 90) return; this.lastShot = t; this.noise(0.05, 0.08); },
+    drop() { this.tone(900, 0.7, 'sine', 0.05, 0, 300); },
+    boom() { this.noise(0.5, 0.3); this.tone(90, 0.45, 'sawtooth', 0.12, 0, 40); },
+    flak() { this.noise(0.18, 0.12); },
+    splash() { this.noise(0.25, 0.07); },
+    hookDown() { this.tone(260, 0.08, 'square', 0.05); this.tone(180, 0.1, 'square', 0.05, 0.08); },
+    hookUp() { this.tone(180, 0.08, 'square', 0.05); this.tone(260, 0.1, 'square', 0.05, 0.08); },
+    launch() { this.noise(0.6, 0.15); this.tone(120, 0.6, 'sawtooth', 0.06, 0, 420); },
+    trap() { this.noise(0.2, 0.2); this.tone(660, 0.09, 'triangle', 0.07, 0.15); this.tone(990, 0.18, 'triangle', 0.07, 0.24); },
+    bolter() { this.tone(300, 0.28, 'sawtooth', 0.05, 0, 150); },
+    warn() { this.tone(1250, 0.07, 'square', 0.035); this.tone(1250, 0.07, 'square', 0.035, 0.12); },
+    ding() { this.tone(880, 0.12, 'sine', 0.05); this.tone(660, 0.2, 'sine', 0.05, 0.12); },
+    over() { this.tone(440, 0.2, 'triangle', 0.07); this.tone(330, 0.2, 'triangle', 0.07, 0.2); this.tone(220, 0.45, 'triangle', 0.07, 0.4); },
+    buy() { this.tone(520, 0.07, 'square', 0.04); this.tone(780, 0.12, 'square', 0.04, 0.07); }
+  };
+
+  // ----- session -----
+  const ui = { mode: 'title', paused: false, shop: false };
+  let state = null;
+  const fx = { shake: 0, particles: [], floaters: [] };
+  const log = [];                           // landing log, newest first
+  const playing = () => ui.mode === 'play' && !ui.paused && !ui.shop;
+
+  // ----- input: a set of controls held right now, from keys and from the touch pad -----
+  const held = new Set(), tapped = new Set(), latch = { bomb: false, hook: false };
+  const pointers = new Map();               // pointerId -> control, so several fingers work at once
+  const KEYMAP = { arrowleft: 'left', a: 'left', arrowright: 'right', d: 'right', arrowup: 'up', w: 'up', arrowdown: 'down', s: 'down', ' ': 'fire', x: 'bomb', b: 'bomb', g: 'hook' };
+  function press(k) {
+    held.add(k); tapped.add(k);
+    if (k === 'bomb') latch.bomb = true;
+    if (k === 'hook') latch.hook = true;
+    paintPad();
+  }
+  function release(k) { held.delete(k); paintPad(); }
+  function dropInput() { held.clear(); tapped.clear(); pointers.clear(); latch.bomb = latch.hook = false; paintPad(); }
+  function readInput() {
+    const on = k => held.has(k) || tapped.has(k);      // a tap shorter than a frame still counts once
+    const i = { left: on('left'), right: on('right'), up: on('up'), down: on('down'), fire: on('fire'), bomb: latch.bomb, hook: latch.hook };
+    tapped.clear(); latch.bomb = latch.hook = false;
+    return i;
+  }
+  function paintPad() { for (const b of $('pad').querySelectorAll('button')) b.classList.toggle('on', held.has(b.dataset.key)); }
+
+  // ----- view: a camera that follows the plane; the simulation never knows about it -----
+  const cv = $('cv'), ctx = cv.getContext('2d'), boardEl = $('board');
+  const view = { w: 0, h: 0, S: 30, dpr: 1 };
+  const cam = { x: 13, y: 21, set: false };
+  const W = (x, y) => [view.w / 2 + (x - cam.x) * view.S, view.h / 2 + (y - cam.y) * view.S];
+  const P2 = p => W(p.x, p.y);
+
+  function rr(g, x, y, w, h, r) {
+    r = Math.min(r, w / 2, h / 2);
+    g.beginPath();
+    g.moveTo(x + r, y);
+    g.arcTo(x + w, y, x + w, y + h, r);
+    g.arcTo(x + w, y + h, x, y + h, r);
+    g.arcTo(x, y + h, x, y, r);
+    g.arcTo(x, y, x + w, y, r);
+    g.closePath();
+  }
+  function resize() {
+    const r = boardEl.getBoundingClientRect();
+    if (r.width < 20 || r.height < 20) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    view.w = r.width; view.h = r.height; view.dpr = dpr;
+    cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr);
+    view.S = Math.max(14, Math.min(r.width, r.height) / 15);   // the short side shows 15 units of sea
+  }
+  function moveCamera(dt) {
+    const p = state.plane;
+    let tx = p.x, ty = p.y;
+    if (p.state === 'fly') {                            // look a little ahead of the nose
+      const lead = Math.min(view.w, view.h) / view.S * 0.16;
+      tx += Math.cos(p.h) * lead; ty += Math.sin(p.h) * lead;
+    } else if (p.state === 'dead') { tx = state.own.x; ty = state.own.y; }
+    if (!cam.set) { cam.x = tx; cam.y = ty; cam.set = true; return; }
+    const k = 1 - Math.exp(-dt * 4.5);
+    cam.x += (tx - cam.x) * k; cam.y += (ty - cam.y) * k;
+  }
+
+  // ----- drawing -----
+  const JET = [[0.7, 0.13], [0.26, 0.15], [-0.28, 0.96], [-0.52, 0.96], [-0.2, 0.15], [-0.72, 0.12], [-0.94, 0.44], [-1.08, 0.44]];
+  function planePath(u) {
+    ctx.beginPath();
+    ctx.moveTo(u, 0);
+    for (const [x, y] of JET) ctx.lineTo(x * u, -y * u);
+    ctx.lineTo(-0.96 * u, 0);
+    for (let i = JET.length - 1; i >= 0; i--) ctx.lineTo(JET[i][0] * u, JET[i][1] * u);
+    ctx.closePath();
+  }
+
+  function drawSea() {
+    const S = view.S;
+    ctx.fillStyle = SEA_OUT; ctx.fillRect(0, 0, view.w, view.h);
+    const a = W(0, 0), b = W(WORLD.w, WORLD.h);
+    ctx.fillStyle = SEA; ctx.fillRect(a[0], a[1], b[0] - a[0], b[1] - a[1]);
+    // chart grid: a fine line every 2 units, a stronger one with its reference every 10
+    ctx.save();
+    ctx.beginPath(); ctx.rect(a[0], a[1], b[0] - a[0], b[1] - a[1]); ctx.clip();
+    ctx.font = `${Math.max(8, 0.26 * S)}px ${FONT_M}`; ctx.fillStyle = 'rgba(236,231,214,.3)'; ctx.textBaseline = 'top'; ctx.textAlign = 'left';
+    for (let x = 0; x <= WORLD.w; x += 2) {
+      const big = x % 10 === 0, sx = a[0] + x * S;
+      if (sx < -2 || sx > view.w + 2) continue;
+      ctx.strokeStyle = `rgba(236,231,214,${big ? 0.14 : 0.05})`; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(sx, Math.max(0, a[1])); ctx.lineTo(sx, Math.min(view.h, b[1])); ctx.stroke();
+      if (big) for (let y = 0; y < WORLD.h; y += 10) ctx.fillText(String.fromCharCode(65 + x / 10) + (y / 10 + 1), sx + 4, a[1] + y * S + 4);
+    }
+    for (let y = 0; y <= WORLD.h; y += 2) {
+      const big = y % 10 === 0, sy = a[1] + y * S;
+      if (sy < -2 || sy > view.h + 2) continue;
+      ctx.strokeStyle = `rgba(236,231,214,${big ? 0.14 : 0.05})`;
+      ctx.beginPath(); ctx.moveTo(Math.max(0, a[0]), sy); ctx.lineTo(Math.min(view.w, b[0]), sy); ctx.stroke();
+    }
+    ctx.restore();
+    ctx.strokeStyle = 'rgba(236,231,214,.35)'; ctx.lineWidth = 2; ctx.setLineDash([10, 8]);
+    ctx.strokeRect(a[0], a[1], b[0] - a[0], b[1] - a[1]); ctx.setLineDash([]);
+  }
+
+  function drawCarrier(c, own, now) {
+    const S = view.S, [x, y] = P2(c), l = L * S, wd = WID * S;
+    const alpha = c.sunk ? Math.max(0, 1 - c.sinkT / 6) : 1;
+    if (x < -l || x > view.w + l || y < -l || y > view.h + l) return;
+    ctx.save();
+    ctx.translate(x, y); ctx.rotate(c.h); ctx.globalAlpha = alpha;
+    // wake
+    if (!c.sunk) {
+      ctx.strokeStyle = 'rgba(236,231,214,.22)'; ctx.lineWidth = Math.max(1.5, 0.07 * S); ctx.lineCap = 'round';
+      for (const s of [-1, 1]) { ctx.beginPath(); ctx.moveTo(-l / 2, s * wd * 0.3); ctx.lineTo(-l / 2 - 3.4 * S, s * wd * 0.95); ctx.stroke(); }
+      ctx.fillStyle = 'rgba(236,231,214,.1)';
+      ctx.beginPath(); ctx.moveTo(-l / 2, -wd * 0.3); ctx.lineTo(-l / 2 - 3.4 * S, -wd * 0.95); ctx.lineTo(-l / 2 - 3.4 * S, wd * 0.95); ctx.lineTo(-l / 2, wd * 0.3); ctx.closePath(); ctx.fill();
+    }
+    // hull, then the flight deck on top of it
+    ctx.fillStyle = '#20272a';
+    ctx.beginPath(); ctx.moveTo(-l / 2 - 0.22 * S, -wd * 0.42); ctx.lineTo(l / 2 - 0.3 * S, -wd * 0.5); ctx.lineTo(l / 2 + 0.75 * S, 0);
+    ctx.lineTo(l / 2 - 0.3 * S, wd * 0.5); ctx.lineTo(-l / 2 - 0.22 * S, wd * 0.42); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = own ? '#8d958e' : '#96827c';
+    rr(ctx, -l / 2, -wd / 2, l, wd, 0.12 * S); ctx.fill();
+    ctx.strokeStyle = C.groove; ctx.lineWidth = 1.2; ctx.stroke();
+    ctx.strokeStyle = own ? 'rgba(236,231,214,.75)' : 'rgba(236,231,214,.45)'; ctx.lineWidth = Math.max(1, 0.045 * S); ctx.lineCap = 'butt';
+    ctx.setLineDash([0.3 * S, 0.22 * S]);
+    ctx.beginPath(); ctx.moveTo(-l / 2 + 0.15 * S, 0); ctx.lineTo(l / 2 - 0.25 * S, 0); ctx.stroke();
+    ctx.setLineDash([]);
+    if (own) {
+      const lat = Sim.params(state.up, state.mode).tolLat * S;
+      // landing area and its four wires; the third is the one to catch
+      ctx.strokeStyle = 'rgba(255,201,58,.8)'; ctx.lineWidth = Math.max(1, 0.04 * S);
+      ctx.strokeRect(-l / 2 + 0.06 * S, -lat, 2.75 * S, lat * 2);
+      WIRES.forEach((s, i) => {
+        ctx.strokeStyle = i === 2 ? C.lamp : 'rgba(23,26,23,.75)'; ctx.lineWidth = i === 2 ? Math.max(2.2, 0.09 * S) : Math.max(1.2, 0.05 * S);
+        ctx.beginPath(); ctx.moveTo(-l / 2 + s * S, -wd * 0.44); ctx.lineTo(-l / 2 + s * S, wd * 0.44); ctx.stroke();
+      });
+      ctx.strokeStyle = 'rgba(23,26,23,.6)'; ctx.lineWidth = Math.max(1.5, 0.07 * S);
+      ctx.beginPath(); ctx.moveTo(-l / 2 + CAT * S, 0); ctx.lineTo(l / 2 - 0.12 * S, 0); ctx.stroke();
+    } else {
+      ctx.fillStyle = C.danger; ctx.fillRect(-l / 2 + 0.2 * S, -wd / 2 + 1, 0.22 * S, wd - 2);
+      ctx.fillRect(l / 2 - 0.55 * S, -wd / 2 + 1, 0.22 * S, wd - 2);
+    }
+    // island, on the starboard side
+    ctx.fillStyle = '#2b3134'; ctx.strokeStyle = C.groove; ctx.lineWidth = 1;
+    rr(ctx, 0.2 * S, wd / 2 - 0.08 * S, 1.15 * S, 0.4 * S, 2); ctx.fill(); ctx.stroke();
+    ctx.restore();
+
+    if (c.sunk) return;
+    // name and hull, upright above the ship
+    const hw = 1.5 * S, hy = y - (L / 2 + 1.0) * S;
+    ctx.font = `700 ${Math.max(9, 0.34 * S)}px ${FONT_M}`; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
+    ctx.fillStyle = C.ink; ctx.fillText(c.name.toUpperCase(), x, hy - 4);
+    if (state.mode === 'play') {
+      ctx.fillStyle = 'rgba(19,22,19,.85)'; ctx.fillRect(x - hw, hy, hw * 2, 6);
+      ctx.fillStyle = own ? C.lamp : C.danger; ctx.fillRect(x - hw, hy, hw * 2 * Math.max(0, c.hp / c.hpMax), 6);
+    }
+    if (own && c.turn && state.plane.state === 'fly' && Math.floor(now / 500) % 2 === 0) {
+      ctx.fillStyle = C.lamp; ctx.textBaseline = 'top';
+      ctx.fillText('VIRANDO', x, y + (L / 2 + 0.6) * S);
+    }
+  }
+
+  function drawPlane(x, y, h, a, fill, stroke, scale, hook) {
+    const S = view.S, u = 0.46 * S * scale * (0.9 + 0.28 * a);
+    // shadow on the sea, further away the higher the plane flies
+    ctx.save(); ctx.translate(x + a * 0.5 * S, y + a * 0.7 * S); ctx.rotate(h); ctx.globalAlpha = 0.28;
+    planePath(0.46 * S * scale * 0.9); ctx.fillStyle = '#05090b'; ctx.fill();
+    ctx.restore();
+    ctx.save(); ctx.translate(x, y); ctx.rotate(h);
+    if (hook) { ctx.strokeStyle = C.lamp; ctx.lineWidth = Math.max(2, 0.07 * S); ctx.beginPath(); ctx.moveTo(-0.9 * u, 0); ctx.lineTo(-1.6 * u, 0); ctx.stroke(); }
+    planePath(u); ctx.fillStyle = fill; ctx.fill();
+    ctx.strokeStyle = stroke; ctx.lineWidth = 1.3; ctx.stroke();
+    ctx.restore();
+  }
+
+  // An arrow on the edge of the screen towards something that is out of sight.
+  function drawPointer(target, color, label) {
+    const [x, y] = P2(target), m = 34;
+    if (x > m && x < view.w - m && y > 70 && y < view.h - m) return;
+    const cx = view.w / 2, cy = view.h / 2, dx = x - cx, dy = y - cy;
+    const k = Math.min((view.w / 2 - m) / Math.abs(dx || 1e-6), (view.h / 2 - m - 18) / Math.abs(dy || 1e-6));
+    const px = cx + dx * k, py = cy + 18 + dy * k, ang = Math.atan2(dy, dx);
+    ctx.save(); ctx.translate(px, py); ctx.rotate(ang);
+    ctx.fillStyle = color; ctx.strokeStyle = C.groove; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(14, 0); ctx.lineTo(-8, -10); ctx.lineTo(-3, 0); ctx.lineTo(-8, 10); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.restore();
+    const d = Math.hypot(target.x - state.plane.x, target.y - state.plane.y);
+    const text = label + ' ' + fmt(d * 100) + ' m';
+    ctx.font = `700 10px ${FONT_M}`;
+    const tw = ctx.measureText(text).width + 10;
+    const tx = clamp(px - Math.cos(ang) * 30, tw / 2 + 4, view.w - tw / 2 - 4), ty = clamp(py - Math.sin(ang) * 26, 78, view.h - 14);
+    ctx.fillStyle = 'rgba(19,22,19,.9)'; rr(ctx, tx - tw / 2, ty - 8, tw, 16, 3); ctx.fill();
+    ctx.fillStyle = color; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(text, tx, ty + 1);
+  }
+
+  function drawMinimap() {
+    const mw = view.w < 520 ? 100 : 136, k = mw / WORLD.w, mh = WORLD.h * k, x0 = view.w - mw - 12, y0 = 12;
+    ctx.fillStyle = 'rgba(19,22,19,.88)'; ctx.strokeStyle = '#4a524a'; ctx.lineWidth = 1;
+    rr(ctx, x0 - 4, y0 - 4, mw + 8, mh + 8, 3); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = SEA; ctx.fillRect(x0, y0, mw, mh);
+    const dot = (p, color, r) => { ctx.fillStyle = color; ctx.beginPath(); ctx.arc(x0 + clamp(p.x, 0, WORLD.w) * k, y0 + clamp(p.y, 0, WORLD.h) * k, r, 0, 7); ctx.fill(); };
+    dot(state.own, C.lamp, 3.5);
+    if (state.enemy && !state.enemy.sunk) dot(state.enemy, C.danger, 3.5);
+    for (const f of state.foes) dot(f, '#ff9a88', 1.8);
+    if (state.plane.state !== 'dead') dot(state.plane, C.ink, 2.4);
+    ctx.strokeStyle = 'rgba(236,231,214,.5)';
+    ctx.strokeRect(x0 + clamp(cam.x - view.w / 2 / view.S, 0, WORLD.w) * k, y0 + clamp(cam.y - view.h / 2 / view.S, 0, WORLD.h) * k,
+      Math.min(mw, view.w / view.S * k), Math.min(mh, view.h / view.S * k));
+  }
+
+  // The landing aid: the ball against its datum for height, a pointer for line-up, and the distance to run.
+  function drawBall() {
+    const p = state.plane, c = state.own;
+    if (p.state !== 'fly' || state.mode !== 'play') return;
+    const f = Sim.frame(c, p), d = AIM - f.s, hookAt = 1 / SLOPE;
+    const astern = d > 0 && d < 12 && Math.abs(f.w) < 4 && Math.abs(Math.atan2(Math.sin(p.h - c.h), Math.cos(p.h - c.h))) < 0.9;
+    if (!p.hook && !astern) return;
+    const pw = 236, ph = 92, x0 = view.w / 2 - pw / 2, y0 = view.h - ph - 12;
+    ctx.fillStyle = 'rgba(19,22,19,.92)'; ctx.strokeStyle = '#4a524a'; ctx.lineWidth = 1;
+    rr(ctx, x0, y0, pw, ph, 4); ctx.fill(); ctx.stroke();
+    // the ball
+    const bx = x0 + 26, by = y0 + ph / 2, e = Sim.ball(state);
+    ctx.strokeStyle = '#4a524a'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(bx, by - 34); ctx.lineTo(bx, by + 34); ctx.stroke();
+    ctx.strokeStyle = '#59c36a'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(bx - 14, by); ctx.lineTo(bx - 5, by); ctx.moveTo(bx + 5, by); ctx.lineTo(bx + 14, by); ctx.stroke();
+    const onPath = Math.abs(e) < 0.05;
+    ctx.fillStyle = !p.hook ? '#4a524a' : onPath ? C.lamp : e < 0 ? C.danger : C.ink;
+    ctx.beginPath(); ctx.arc(bx, by - clamp(e / 0.22, -1, 1) * 30, 6.5, 0, 7); ctx.fill();
+    // line-up
+    const lx = x0 + 60, lw = 160, ly = y0 + 62, off = clamp(f.w / 1.4, -1, 1);
+    ctx.strokeStyle = '#4a524a'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(lx, ly); ctx.lineTo(lx + lw, ly); ctx.stroke();
+    ctx.strokeStyle = '#59c36a'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(lx + lw / 2, ly - 8); ctx.lineTo(lx + lw / 2, ly + 8); ctx.stroke();
+    const mx = lx + lw / 2 + off * lw / 2;
+    ctx.fillStyle = Math.abs(f.w) < 0.2 ? C.lamp : C.ink;
+    ctx.beginPath(); ctx.moveTo(mx, ly - 3); ctx.lineTo(mx - 6, ly - 13); ctx.lineTo(mx + 6, ly - 13); ctx.closePath(); ctx.fill();
+    // what to do next, in words
+    let msg, bad = false;
+    if (!astern) msg = 'COLÓCATE A POPA';
+    else if (!p.hook) msg = d > hookAt + 0.5 ? 'GANCHO A ' + fmt(hookAt * 100) + ' M' : 'BAJA EL GANCHO (G)';
+    else if (e < -0.05) { msg = 'BAJO: MOTOR ↑'; bad = true; }
+    else if (e > 0.05) msg = 'ALTO: BAJA ↓';
+    else msg = 'EN SENDA';
+    ctx.font = `700 11px ${FONT_M}`; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = bad ? '#ffb3a6' : p.hook && onPath ? C.lamp : C.ink;
+    ctx.fillText(msg, lx, y0 + 18);
+    ctx.fillStyle = '#a3a898'; ctx.font = `400 10px ${FONT_M}`;
+    ctx.fillText(astern ? fmt(Math.max(0, d) * 100) + ' m al cable 3' : '', lx, y0 + 34);
+    ctx.fillText(Math.abs(f.w) < 0.2 ? 'en el eje' : f.w > 0 ? 'eje a tu izquierda' : 'eje a tu derecha', lx, y0 + 80);
+  }
+
+  function draw(now) {
+    const S = view.S, p = state.plane, play = state.mode === 'play';
+    ctx.setTransform(view.dpr, 0, 0, view.dpr, 0, 0);
+    ctx.clearRect(0, 0, view.w, view.h);
+    ctx.save();
+    if (fx.shake > 0 && !reduced) ctx.translate((Math.random() - 0.5) * 12 * fx.shake, (Math.random() - 0.5) * 12 * fx.shake);
+    drawSea();
+    if (state.enemy) drawCarrier(state.enemy, false, now);
+    drawCarrier(state.own, true, now);
+
+    // falling bombs shrink towards the sea; the sight shows where one dropped now would land
+    for (const b of state.bombs) { const [x, y] = P2(b); ctx.fillStyle = '#0b0f10'; ctx.beginPath(); ctx.arc(x, y, (0.07 + 0.13 * b.t / BOMB_T) * S, 0, 7); ctx.fill(); }
+    if (play && p.state === 'fly' && !p.hook && p.bombs > 0) {
+      const [x, y] = W(p.x + Math.cos(p.h) * p.v * BOMB_T, p.y + Math.sin(p.h) * p.v * BOMB_T), r = 0.3 * S;
+      ctx.strokeStyle = 'rgba(255,201,58,.85)'; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.moveTo(x - r * 1.5, y); ctx.lineTo(x - r * 0.5, y); ctx.moveTo(x + r * 0.5, y); ctx.lineTo(x + r * 1.5, y);
+      ctx.moveTo(x, y - r * 1.5); ctx.lineTo(x, y - r * 0.5); ctx.moveTo(x, y + r * 0.5); ctx.lineTo(x, y + r * 1.5); ctx.stroke();
+    }
+    // flak: a closing ring marks where each shell is about to burst
+    for (const s of state.shells) {
+      const [x, y] = P2(s), k = s.t / Sim.FUSE;
+      ctx.strokeStyle = C.danger; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(x, y, (0.5 + 0.7 * k) * S, 0, 7); ctx.stroke();
+      ctx.fillStyle = 'rgba(232,69,44,.18)'; ctx.beginPath(); ctx.arc(x, y, 0.5 * S, 0, 7); ctx.fill();
+    }
+    ctx.strokeStyle = C.lamp; ctx.lineWidth = Math.max(2, 0.07 * S); ctx.lineCap = 'round';
+    for (const b of state.bullets) { const [x, y] = P2(b); ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - b.vx * 0.04 * S, y - b.vy * 0.04 * S); ctx.stroke(); }
+    for (const f of state.foes) { const [x, y] = P2(f); drawPlane(x, y, f.h, 1, '#e8452c', '#3a0f08', 0.85, false); }
+    if (p.state !== 'dead') {
+      const [x, y] = P2(p);
+      drawPlane(x, y, p.h, p.state === 'fly' ? p.a : 0, '#f4efe2', '#171a17', 1, p.hook);
+      if (play && p.state === 'deck') {
+        ctx.font = `700 ${Math.max(10, 0.34 * S)}px ${FONT_M}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        const text = p.ready ? '↑ PARA DESPEGAR' : 'REPOSTANDO', tw = ctx.measureText(text).width + 12, ty = y + 1.5 * S;
+        ctx.fillStyle = 'rgba(19,22,19,.9)'; rr(ctx, x - tw / 2, ty - 10, tw, 20, 3); ctx.fill();
+        ctx.fillStyle = p.ready ? C.lamp : C.ink; ctx.fillText(text, x, ty + 1);
+      }
+    }
+
+    for (const q of fx.particles) {
+      const [x, y] = W(q.x, q.y), k = q.life / q.max;
+      if (q.kind === 'spark') { ctx.fillStyle = `rgba(255,201,58,${k})`; ctx.fillRect(x - 1.5, y - 1.5, 3, 3); }
+      else if (q.kind === 'ring') { ctx.strokeStyle = `rgba(236,231,214,${0.7 * k})`; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, (0.15 + (1 - k) * 0.7) * S, 0, 7); ctx.stroke(); }
+      else { ctx.fillStyle = `rgba(25,25,24,${0.45 * k})`; ctx.beginPath(); ctx.arc(x, y, (0.18 + (1 - k) * 0.5) * S, 0, 7); ctx.fill(); }
+    }
+    ctx.restore();
+
+    if (play) {
+      if (p.state === 'fly') drawPointer(state.own, C.lamp, 'CASA');
+      if (state.enemy && !state.enemy.sunk && p.state !== 'dead') drawPointer(state.enemy, C.danger, 'RIVAL');
+      drawBall();
+    }
+    drawMinimap();
+
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    for (const f of fx.floaters) {
+      const [x, y] = W(f.x, f.y), k = Math.min(1, f.life / 0.5);
+      ctx.font = `700 ${Math.max(11, 0.36 * S)}px ${FONT_M}`;
+      const tw = ctx.measureText(f.text).width + 12, th = 20;
+      const px = clamp(x, tw / 2 + 4, view.w - tw / 2 - 4), py = clamp(y - (1.3 + (f.max - f.life) * 0.6) * S, 80, view.h - 20);
+      ctx.globalAlpha = k;
+      ctx.fillStyle = 'rgba(19,22,19,.92)'; rr(ctx, px - tw / 2, py - th / 2, tw, th, 3); ctx.fill();
+      ctx.fillStyle = f.bad ? '#ffb3a6' : C.lamp;
+      ctx.fillText(f.text, px, py + 1);
+      ctx.globalAlpha = 1;
+    }
+    // chart-table frame in the sage of the other consoles
+    ctx.strokeStyle = C.panel; ctx.lineWidth = 6; rr(ctx, 3, 3, view.w - 6, view.h - 6, 8); ctx.stroke();
+    ctx.strokeStyle = '#111411'; ctx.lineWidth = 1.5; rr(ctx, 6.5, 6.5, view.w - 13, view.h - 13, 6); ctx.stroke();
+  }
+
+  // ----- effects -----
+  function burst(x, y, sparks, smoke) {
+    if (reduced) { sparks = 0; smoke = Math.min(3, smoke); }
+    for (let i = 0; i < sparks; i++) {
+      const a = Math.random() * 6.28, v = 1 + Math.random() * 3.5;
+      fx.particles.push({ kind: 'spark', x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 0.4 + Math.random() * 0.4, max: 0.8 });
+    }
+    for (let i = 0; i < smoke; i++) fx.particles.push({ kind: 'smoke', x: x + (Math.random() - 0.5) * 0.7, y: y + (Math.random() - 0.5) * 0.7, vx: (Math.random() - 0.5) * 0.4, vy: (Math.random() - 0.5) * 0.4, life: 1.4, max: 1.4 });
+  }
+  const ring = (x, y) => fx.particles.push({ kind: 'ring', x, y, vx: 0, vy: 0, life: 0.7, max: 0.7 });
+  const floater = (x, y, text, bad) => fx.floaters.push({ x, y, text, life: 1.8, max: 1.8, bad: !!bad });
+  let smokeT = 0;
+  function tickFx(dt) {
+    fx.shake = Math.max(0, fx.shake - dt * 2.6);
+    for (const p of fx.particles) { p.life -= dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= 0.96; p.vy *= 0.96; }
+    fx.particles = fx.particles.filter(p => p.life > 0);
+    for (const f of fx.floaters) f.life -= dt;
+    fx.floaters = fx.floaters.filter(f => f.life > 0);
+    smokeT -= dt;
+    if (smokeT <= 0 && state.enemy && state.enemy.sunk) { smokeT = 0.2; burst(state.enemy.x + (Math.random() - 0.5) * 3, state.enemy.y + (Math.random() - 0.5) * 3, 0, 1); }
+  }
+  let bannerT = null;
+  function banner(text, bad) {
+    const el = $('banner');
+    el.textContent = text;
+    el.className = 'banner on' + (bad ? ' bad' : '');
+    clearTimeout(bannerT);
+    bannerT = setTimeout(() => { el.className = 'banner' + (bad ? ' bad' : ''); }, 3600);
+  }
+
+  const WIRE_NOTE = ['', 'Cable 1 · muy corto', 'Cable 2 · algo corto', 'Cable 3 · perfecto', 'Cable 4 · algo largo'];
+  function handleEvents() {
+    const play = state.mode === 'play';
+    for (const e of state.events) {
+      if (!play) continue;
+      if (e.type === 'shoot') Snd.shot();
+      else if (e.type === 'drop') Snd.drop();
+      else if (e.type === 'launch') Snd.launch();
+      else if (e.type === 'hook') { if (e.down) Snd.hookDown(); else Snd.hookUp(); }
+      else if (e.type === 'ready') Snd.ding();
+      else if (e.type === 'lowfuel') { Snd.warn(); banner('Combustible bajo: vuelve a casa', true); }
+      else if (e.type === 'splash') { ring(e.x, e.y); Snd.splash(); }
+      else if (e.type === 'bombhit') { meta.money += e.pay; saveMeta(); burst(e.x, e.y, 22, 8); fx.shake = 0.6; floater(e.x, e.y, '+' + e.pay + ' €'); Snd.boom(); }
+      else if (e.type === 'sunk') { meta.money += e.pay; saveMeta(); burst(e.x, e.y, 40, 14); fx.shake = 1; floater(e.x, e.y, 'HUNDIDO +' + fmt(e.pay) + ' €'); banner(e.name + ' hundido. Vuelve a cubierta'); Snd.boom(); }
+      else if (e.type === 'kill') { if (e.pay) { meta.money += e.pay; saveMeta(); floater(e.x, e.y, '+' + e.pay + ' €'); } burst(e.x, e.y, 14, 5); Snd.flak(); }
+      else if (e.type === 'aa') burst(e.x, e.y, 5, 1);
+      else if (e.type === 'flak') { burst(e.x, e.y, 3, 4); Snd.flak(); }
+      else if (e.type === 'hit') { fx.shake = 0.7; floater(e.x, e.y, 'TOCADO', true); }
+      else if (e.type === 'raid') { banner('Bombardero rival en el aire', true); Snd.warn(); }
+      else if (e.type === 'ownhit') { burst(e.x, e.y, 18, 8); fx.shake = 0.8; banner('Han alcanzado al Valdehierro · casco ' + Math.max(0, e.hp) + ' de 6', true); Snd.boom(); }
+      else if (e.type === 'wave') { banner('Oleada ' + e.wave + ': el portaaviones ' + e.name + ' entra por el este'); Snd.ding(); }
+      else if (e.type === 'bolter') { floater(e.x, e.y, 'LARGO: MOTOR Y AL AIRE', true); Snd.bolter(); addLog('Pasada larga', '', '#8d958e'); }
+      else if (e.type === 'trap') {
+        meta.money += e.pay; saveMeta();
+        floater(e.x, e.y, WIRE_NOTE[e.wire].toUpperCase() + ' +' + e.pay + ' €'); Snd.trap();
+        addLog(WIRE_NOTE[e.wire], '+' + e.pay + ' €', e.wire === 3 ? C.lamp : '#8d958e');
+      } else if (e.type === 'lost') {
+        burst(e.x, e.y, 26, 10); if (e.why === 'agua') ring(e.x, e.y);
+        fx.shake = 1; Snd.boom();
+        banner(LOST[e.why] + ' · avión perdido, ' + e.strikes + ' de ' + state.maxStrikes, true);
+        addLog(LOST[e.why], 'perdido', C.danger);
+        dropInput();
+      } else if (e.type === 'over') endShift();
+    }
+    state.events.length = 0;
+  }
+
+  // ----- readouts -----
+  function addLog(text, value, color) {
+    log.unshift({ text, value, color });
+    if (log.length > 7) log.pop();
+    $('log').innerHTML = log.map(l => `<li style="--c:${l.color}"><span>${l.text}</span><b>${l.value}</b></li>`).join('');
+    $('log-empty').hidden = true;
+  }
+  const setText = (el, t) => { if (el.textContent !== t) el.textContent = t; };
+  let dotsKey = '';
+  function updateDom() {
+    const play = state.mode === 'play', p = state.plane, P = Sim.params(state.up, state.mode);
+    setText($('g-wave'), String(play ? state.wave : 0));
+    setText($('g-done'), String(play ? state.sunk : 0));
+    setText($('g-streak'), '×' + (1 + Math.min(play ? state.streak : 0, 10) * 0.1).toFixed(1).replace('.', ','));
+    setText($('g-money'), fmt(meta.money) + ' €');
+    const lamps = $('g-strikes'), n = play ? state.strikes : 0;
+    lamps.setAttribute('aria-label', n + ' de 3');
+    [...lamps.children].forEach((el, i) => el.classList.toggle('on', i < n));
+
+    $('flight').hidden = !play;
+    if (play) {
+      const fuel = clamp(p.fuel / P.fuel, 0, 1), m = $('f-fuel');
+      m.firstElementChild.style.width = Math.round(fuel * 100) + '%';
+      m.classList.toggle('low', fuel < 0.25);
+      const key = P.hp + ':' + p.hp + ':' + P.bombs + ':' + p.bombs;
+      if (key !== dotsKey) {
+        dotsKey = key;
+        $('f-hp').innerHTML = '<i class="on"></i>'.repeat(Math.max(0, p.hp)) + '<i></i>'.repeat(Math.max(0, P.hp - p.hp));
+        $('f-bombs').innerHTML = '<i class="on"></i>'.repeat(p.bombs) + '<i></i>'.repeat(P.bombs - p.bombs);
+      }
+      const flying = p.state === 'fly';
+      setText($('f-speed'), flying ? Math.round(p.v * 150) + ' kt' : '0 kt');
+      setText($('f-alt'), !flying ? 'cubierta' : p.hook ? 'gancho · ' + Math.round(Math.max(0, p.a) * 300) + ' m' : Math.round(p.a * 300) + ' m');
+    }
+    const own = state.own, e = state.enemy;
+    setText($('h-own'), own.hp + ' / ' + own.hpMax);
+    $('m-own').firstElementChild.style.width = Math.round(clamp(own.hp / own.hpMax, 0, 1) * 100) + '%';
+    $('m-own').classList.toggle('low', own.hp <= 2);
+    const contact = play && e && !e.sunk;
+    setText($('h-foe-name'), contact ? e.name : play ? 'Sin contacto' : 'Rival');
+    setText($('h-foe'), contact ? e.hp + ' / ' + e.hpMax : '');
+    $('m-foe').firstElementChild.style.width = contact ? Math.round(clamp(e.hp / e.hpMax, 0, 1) * 100) + '%' : '0';
+  }
+
+  // ----- keys -----
+  window.addEventListener('keydown', e => {
+    if (e.key === 'Escape') { if (ui.shop) closeShop(); else if (ui.paused) setPaused(false); return; }
+    if (ui.shop || e.ctrlKey || e.metaKey || e.altKey) return;
+    const name = (e.key || '').toLowerCase(), k = KEYMAP[name];
+    if (playing()) {
+      // flight keys work whatever has the focus, and never scroll the page or press a button
+      if (k) { e.preventDefault(); if (!e.repeat) press(k); return; }
+      if (name === 'p') { e.preventDefault(); setPaused(true); }
+      else if (name === 'h') { e.preventDefault(); openShop(); }
+    } else if (name === 'p' && ui.mode === 'play') { e.preventDefault(); setPaused(!ui.paused); }
+  }, true);
+  window.addEventListener('keyup', e => {
+    const k = KEYMAP[(e.key || '').toLowerCase()];
+    if (!k) return;
+    if (playing()) e.preventDefault();
+    release(k);
+  }, true);
+  window.addEventListener('blur', dropInput);
+  document.addEventListener('visibilitychange', () => {
+    dropInput();
+    if (document.hidden && ui.mode === 'play' && !ui.paused) setPaused(true);
+  });
+
+  // ----- touch pad: each finger holds its own control -----
+  const pad = $('pad');
+  pad.addEventListener('pointerdown', e => {
+    const b = e.target.closest('button[data-key]');
+    if (!b) return;
+    e.preventDefault();
+    Snd.wake();
+    if (!playing()) return;
+    pointers.set(e.pointerId, b.dataset.key);
+    try { b.setPointerCapture(e.pointerId); } catch (err) { /* capture is a nicety */ }
+    press(b.dataset.key);
+  });
+  const lift = e => {
+    const k = pointers.get(e.pointerId);
+    if (!k) return;
+    pointers.delete(e.pointerId);
+    if (![...pointers.values()].includes(k)) release(k);
+  };
+  pad.addEventListener('pointerup', lift);
+  pad.addEventListener('pointercancel', lift);
+  pad.addEventListener('lostpointercapture', lift);
+  pad.addEventListener('contextmenu', e => e.preventDefault());
+  cv.addEventListener('pointerdown', () => { Snd.wake(); if (playing()) cv.focus({ preventScroll: true }); });
+
+  // ----- flow -----
+  function showCards() {
+    $('card-title').hidden = ui.mode !== 'title' || ui.shop;
+    $('card-over').hidden = ui.mode !== 'over' || ui.shop;
+    $('card-pause').hidden = !(ui.mode === 'play' && ui.paused && !ui.shop);
+    $('b-pause').disabled = ui.mode !== 'play';
+    $('b-pause').textContent = ui.paused ? 'Reanudar' : 'Pausa';
+    $('title-foot').textContent = meta.best > 0
+      ? 'Mejor misión ' + fmt(meta.best) + ' € · Caja ' + fmt(meta.money) + ' €'
+      : 'El progreso se guarda en este navegador.';
+  }
+  // Keep the keyboard on the chart while flying, so Space can never press a button by accident.
+  function focusChart() {
+    if (document.activeElement && document.activeElement !== cv && document.activeElement.blur) document.activeElement.blur();
+    cv.focus({ preventScroll: true });
+  }
+  function resetBoard() {
+    fx.particles = []; fx.floaters = []; fx.shake = 0; cam.set = false;
+    log.length = 0; $('log').innerHTML = ''; $('log-empty').hidden = false;
+    dropInput();
+  }
+  function startDemo() {
+    resetBoard();
+    state = Sim.newState(meta.up, 'demo', (Date.now() & 0xffff) + 7);
+    for (let i = 0; i < 6 * 60; i++) Sim.step(state, Sim.autopilot(state), 1 / 60);   // open with the plane already in the air
+    state.events.length = 0;
+    ui.mode = 'title'; ui.paused = false;
+    showCards(); updateDom();
+  }
+  function startShift() {
+    Snd.wake();
+    resetBoard();
+    state = Sim.newState(meta.up, 'play', (Date.now() >>> 0) || 1);
+    ui.mode = 'play'; ui.paused = false;
+    showCards(); updateDom(); focusChart();
+    banner('En catapulta. Pulsa ↑ para despegar');
+    Snd.ding();
+  }
+  function endShift() {
+    ui.mode = 'over'; ui.paused = false;
+    dropInput();
+    meta.best = Math.max(meta.best, state.earned);
+    saveMeta();
+    $('o-why').textContent = state.overWhy === 'hundido'
+      ? 'Los bombarderos rivales han hundido al Valdehierro.'
+      : 'Has perdido los tres aviones del ala embarcada.';
+    $('o-done').textContent = String(state.sunk);
+    $('o-kills').textContent = String(state.kills);
+    $('o-traps').textContent = state.traps + ' (' + state.perfect + ')';
+    $('o-earned').textContent = fmt(state.earned) + ' €';
+    $('o-best').textContent = fmt(meta.best) + ' €';
+    showCards();
+    Snd.over();
+    $('card-over').focus();                             // the card, not a button: a key still held must not restart
+  }
+  function setPaused(on) {
+    if (ui.mode !== 'play') return;
+    ui.paused = on;
+    dropInput();
+    showCards();
+    if (on) $('card-pause').focus(); else focusChart();
+  }
+
+  function renderShop() {
+    $('shop-money').textContent = 'Caja ' + fmt(meta.money) + ' €';
+    let html = '', group = '';
+    for (const u of UPG) {
+      if (u.group !== group) { html += (group ? '</ul>' : '') + `<h3>${u.group}</h3><ul class="upg">`; group = u.group; }
+      const lvl = meta.up[u.k], max = u.cost.length, full = lvl >= max, cost = u.cost[lvl];
+      const can = !full && meta.money >= cost;
+      html += `<li><div><strong>${u.name}</strong><span>${full ? u.maxed : u.desc[lvl]}</span></div>` +
+        `<div class="pips" role="img" aria-label="Nivel ${lvl} de ${max}">${'<i class="on"></i>'.repeat(lvl)}${'<i></i>'.repeat(max - lvl)}</div>` +
+        `<button class="btn${can ? ' primary' : ''}" type="button" data-buy="${u.k}"${can ? '' : ' disabled'}>${full ? 'Al máximo' : fmt(cost) + ' €'}</button></li>`;
+    }
+    $('shop-list').innerHTML = html + '</ul>';
+  }
+  function openShop() { Snd.wake(); ui.shop = true; dropInput(); renderShop(); $('shop').hidden = false; showCards(); $('b-shop-close').focus(); }
+  function closeShop() {
+    ui.shop = false; $('shop').hidden = true; armReset(false); showCards();
+    if (playing()) focusChart();
+  }
+  $('shop-list').addEventListener('click', e => {
+    const b = e.target.closest('[data-buy]');
+    if (!b) return;
+    const u = UPG.find(x => x.k === b.dataset.buy), lvl = meta.up[u.k];
+    if (lvl >= u.cost.length || meta.money < u.cost[lvl]) return;
+    meta.money -= u.cost[lvl]; meta.up[u.k]++;
+    saveMeta();
+    // a mission in progress picks the upgrade up at once; fuel, bombs and armour apply from the next rearm
+    if (state.mode === 'play') state.up = Object.assign({}, meta.up);
+    Snd.buy();
+    renderShop(); updateDom();
+    const again = $('shop-list').querySelector(`[data-buy="${u.k}"]`);
+    (again && !again.disabled ? again : $('b-shop-close')).focus();
+  });
+  let resetArmed = false, resetT = null;
+  function armReset(on) {
+    resetArmed = on;
+    clearTimeout(resetT);
+    $('b-reset').textContent = on ? 'Pulsa otra vez para borrar' : 'Borrar progreso';
+    if (on) resetT = setTimeout(() => armReset(false), 4000);
+  }
+  $('b-reset').addEventListener('click', () => {
+    if (!resetArmed) { armReset(true); return; }
+    const sound = meta.sound;
+    meta = blankMeta(); meta.sound = sound;
+    saveMeta(); armReset(false);
+    if (state.mode === 'play') state.up = Object.assign({}, meta.up);
+    renderShop(); updateDom(); showCards();
+  });
+
+  $('b-start').addEventListener('click', startShift);
+  $('b-again').addEventListener('click', startShift);
+  $('b-resume').addEventListener('click', () => setPaused(false));
+  $('b-pause').addEventListener('click', () => setPaused(!ui.paused));
+  for (const id of ['b-shop', 'b-title-shop', 'b-over-shop']) $(id).addEventListener('click', openShop);
+  $('b-shop-close').addEventListener('click', closeShop);
+  $('shop').addEventListener('pointerdown', e => { if (e.target === $('shop')) closeShop(); });
+  $('b-sound').addEventListener('click', () => {
+    meta.sound = !meta.sound;
+    $('b-sound').setAttribute('aria-pressed', String(meta.sound));
+    saveMeta();
+    if (meta.sound) { Snd.wake(); Snd.ding(); }
+    if (playing()) focusChart();
+  });
+
+  // ----- main loop -----
+  const STEP = 1 / 60;
+  let last = 0, acc = 0, lastDom = 0;
+  function frame(now) {
+    const dt = Math.min(0.1, Math.max(0, (now - last) / 1000));
+    last = now;
+    const running = !ui.shop && !ui.paused && ui.mode !== 'over';
+    if (running) {
+      acc += dt;
+      if (acc >= STEP) {
+        const demo = state.mode === 'demo';
+        let inp = demo ? null : readInput(), n = 0;
+        while (acc >= STEP && n++ < 8) {
+          Sim.step(state, demo ? Sim.autopilot(state) : inp, STEP);
+          acc -= STEP;
+          if (!demo && n === 1) inp = Object.assign({}, inp, { bomb: false, hook: false });   // one press, one bomb
+        }
+        if (acc > STEP) acc = 0;
+        handleEvents();
+      }
+      moveCamera(dt);
+    }
+    if (!ui.shop && !ui.paused) tickFx(dt);
+    draw(now);
+    if (now - lastDom > 140) { lastDom = now; updateDom(); }
+    requestAnimationFrame(frame);
+  }
+
+  // ----- boot -----
+  let booted = false;
+  function boot(hot) {
+    if (booted) return;
+    booted = true;
+    meta = loadMeta(hot);
+    $('b-sound').setAttribute('aria-pressed', String(meta.sound));
+    resize();
+    startDemo();
+    if (window.ResizeObserver) new ResizeObserver(resize).observe(boardEl);
+    else window.addEventListener('resize', resize);
+    requestAnimationFrame(t => { last = t; requestAnimationFrame(frame); });
+  }
+  const hot = window.claude && window.claude.hot;
+  if (hot && hot.snapshot) hot.snapshot(() => ({ meta }));
+  if (hot && hot.ready) hot.ready(d => boot(d || {}));
+  else boot((hot && hot.data) || {});
+})();
+</script>
+</body>
+</html>
